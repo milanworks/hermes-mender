@@ -1,0 +1,42 @@
+# Branch-Schema E-10 (Milan, 25.11.2026): <typ>/<issue-nr>-<kurz>
+#   typ = feat | fix | hotfix | chore | docs | refactor | test | ci | release
+#   Beispiel: fix/42-login-weiterleitung. Kein Werkzeugname (claude/, codex/, t3/, hermes/, wt/ …).
+#   Ausnahmen: dependabot/… nur bei PRs von dependabot[bot]; exakte Namen aus
+#   .github/branchname-bestand.txt (offene PRs vom 28.11.2026, werden nicht umbenannt).
+# Quelle: milanworks/milanworks-infrastructure, policies/github-workflows/branchname.yml
+# (Muster identisch mit scripts/pruefe-branchname.sh). Nicht hier ändern, sondern dort.
+# Liest nur .github/branchname-bestand.txt; kein Code, keine Werte.
+name: Branchname
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: branchname-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  branchname:
+    name: branchname
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/branchname-bestand.txt
+          sparse-checkout-cone-mode: false
+      - name: Branch-Namen prüfen
+        env:
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          PR_AUTOR: ${{ github.event.pull_request.user.login }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          b="${BRANCH#refs/heads/}"
+          MUSTER='^(feat|fix|hotfix|chore|docs|refactor|test|ci|release)/[1-9][0-9]*-[a-z0-9]+([.-][a-z0-9]+)*$'
+          if [[ "$b" =~ ^dependabot/[A-Za-z0-9._/-]+$ ]] && [ "${PR_AUTOR:-}" = "dependabot[bot]" ]; then echo "OK: '$b' (dependabot)"; exit 0; fi
+          if [ -f .github/branchname-bestand.txt ] && grep -v '^#' .github/branchname-bestand.txt | grep -qxF -- "$b"; then echo "OK: '$b' (Bestand)"; exit 0; fi
+          if [[ "$b" =~ $MUSTER ]] && [ "${#b}" -le 60 ]; then echo "OK: '$b'"; exit 0; fi
+          echo "::error title=Branchname::'$b' entspricht nicht <typ>/<issue-nr>-<kurz> (typ: feat fix hotfix chore docs refactor test ci release, max. 60 Zeichen, kein Werkzeugname). Branch umbenennen und neuen PR öffnen."
+          exit 1
